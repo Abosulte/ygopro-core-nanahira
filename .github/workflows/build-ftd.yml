@@ -1,20 +1,36 @@
-name: Build FTD ocgcore
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
+name: Build FTD ygopro-core-nanahira
 on:
   push:
-    branches: [ "ftd" ]
+    branches: [ftd]
+  schedule:
+    - cron: '17 */6 * * *'
   workflow_dispatch:
-
 permissions:
   contents: read
-
+concurrency:
+  group: ftd-sync-build
+  cancel-in-progress: false
 jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      revision: ${{ steps.sync.outputs.revision }}
+      build: ${{ steps.sync.outputs.build }}
+      core: ${{ steps.sync.outputs.core }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ftd
+          fetch-depth: 0
+      - id: sync
+        shell: bash
+        run: bash .github/sync-ftd.sh
   # 依赖在 Linux runner 上拉取（Windows runner 上 curl 会超时 exit 28）
   fetch-deps:
+    needs: sync
+    if: needs.sync.outputs.build == 'true'
     name: fetch-deps
     runs-on: ubuntu-latest
     steps:
@@ -44,11 +60,13 @@ jobs:
 
   build-windows:
     name: build-windows
-    needs: fetch-deps
+    needs: [sync, fetch-deps]
     runs-on: windows-2022
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.sync.outputs.revision }}
 
       - name: Fetch deps
         uses: actions/download-artifact@v6
