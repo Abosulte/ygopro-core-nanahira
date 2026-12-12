@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 before=$(cat .ftd-upstream)
-git fetch --no-tags https://code.moenext.com/nanahira/ygopro-core.git refs/heads/master
+git fetch --no-tags https://github.com/purerosefallen/ygopro-core.git refs/heads/master
 after=$(git rev-parse FETCH_HEAD)
 if [[ $before != "$after" ]]; then
-    git merge-base --is-ancestor "$before" "$after"
+    if ! git merge-base --is-ancestor "$before" "$after"; then
+        echo "GitHub mirror $after does not descend from the pinned $before. Keeping the current FTD sources." >&2
+        exit 1
+    fi
     # Apply only upstream source changes. Keep the fork's FTD workflow.
-    git diff --binary --full-index --no-renames "$before" "$after" -- . ':!.github/workflows' > "$RUNNER_TEMP/upstream.patch"
+    git diff --binary --full-index --no-renames "$before" "$after" -- . ':!.github/workflows' ':!.gitlab-ci.yml' > "$RUNNER_TEMP/upstream.patch"
     if [[ -s "$RUNNER_TEMP/upstream.patch" ]]; then
         git apply --index --3way "$RUNNER_TEMP/upstream.patch"
     fi
