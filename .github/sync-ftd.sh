@@ -15,7 +15,7 @@ if [[ $before != "$after" ]]; then
 fi
 grep -Eq '^#define DUEL_FIRST_TURN_DRAW[[:space:]]+0x200$' common.h
 grep -Fq 'core.duel_options & DUEL_FIRST_TURN_DRAW' field.cpp
-grep -Fq 'core.duel_options & DUEL_FIRST_TURN_DRAW' processor.cpp
+grep -Fq 'const int32_t count = get_draw_count(turn_player);' processor.cpp
 build=true
 if ! git diff --cached --quiet; then
     git config user.name 'github-actions[bot]'

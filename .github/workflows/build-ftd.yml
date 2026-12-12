@@ -1,4 +1,4 @@
-name: Build FTD ygopro-core-nanahira
+name: Build nanahira FTD ygopro-core-nanahira
 on:
   push:
     branches: [ftd]

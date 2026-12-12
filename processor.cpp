@@ -3816,12 +3816,11 @@ int32_t field::process_turn(uint16_t step, uint8_t turn_player) {
 	}
 	case 2: {
 		// Draw, new ruling
-		if((core.duel_options & DUEL_FIRST_TURN_DRAW) || (core.duel_rule <= 2) || (infos.turn_id > 1)) {
-			int32_t count = get_draw_count(infos.turn_player);
-			if(count > 0) {
-				draw(nullptr, REASON_RULE, turn_player, turn_player, count);
-				add_process(PROCESSOR_POINT_EVENT, 0, 0, 0, 0, 0);
-			}
+		// Share the first-turn rule with Duel.GetDrawCount.
+		const int32_t count = get_draw_count(turn_player);
+		if(count > 0) {
+			draw(nullptr, REASON_RULE, turn_player, turn_player, count);
+			add_process(PROCESSOR_POINT_EVENT, 0, 0, 0, 0, 0);
 		}
 		add_process(PROCESSOR_PHASE_EVENT, 0, 0, 0, PHASE_DRAW, 0);
 		return FALSE;
