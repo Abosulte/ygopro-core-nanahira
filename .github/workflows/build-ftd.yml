@@ -109,3 +109,11 @@ jobs:
           name: ocgcore-windows-ftd
           path: build/bin/x64/Release/ocgcore.dll
           if-no-files-found: error
+
+
+      - name: Upload matching Extra Monster Zone script
+        uses: actions/upload-artifact@v6
+        with:
+          name: ftd-replay-rule
+          path: expansions/script/special.lua
+          if-no-files-found: error

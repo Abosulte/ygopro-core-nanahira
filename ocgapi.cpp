@@ -98,6 +98,13 @@ void start_duel(intptr_t pduel, uint32_t options) {
 	uint16_t duel_rule = options >> 16;
 	uint16_t duel_options = options & 0xffff;
 	pd->game_field->core.duel_options |= duel_options;
+	if ((duel_options & DUEL_DISABLE_EXTRA_MONSTER_ZONES)
+	    && !preload_script(pduel, "./expansions/script/special.lua")) {
+		interpreter::sprintf(pd->strbuffer, "%s", "0x400 requires expansions/script/special.lua");
+		handle_message(pd, 1);
+		pd->write_buffer8(MSG_RETRY);
+		return;
+	}
 	if (duel_rule >= 1 && duel_rule <= CURRENT_RULE)
 		pd->game_field->core.duel_rule = duel_rule;
 	else if(options & DUEL_OBSOLETE_RULING)		//provide backward compatibility with replay

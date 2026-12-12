@@ -447,6 +447,7 @@ enum LuaParamType : int32_t {
 #define DUEL_REVEAL_DECK_SEQ	0x100
 // Custom: first turn draw (FTD). Off by default; opt-in via duel options.
 #define DUEL_FIRST_TURN_DRAW	0x200
+#define DUEL_DISABLE_EXTRA_MONSTER_ZONES 0x400
 
 //Activity
 #define ACTIVITY_SUMMON			1
