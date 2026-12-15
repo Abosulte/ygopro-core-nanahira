@@ -1,0 +1,76 @@
+name: Check FTD upstream
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+  pull_request:
+    branches: [ftd]
+    types: [closed]
+
+permissions:
+  contents: read
+concurrency:
+  group: ftd-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/ftd'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ftd
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare upstream changes with their original history
+        shell: bash
+        run: |
+          echo "FTD 已用上游：\`$(cat .ftd-upstream)\`" >> "$GITHUB_STEP_SUMMARY"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          bash .github/sync-ftd.sh
+          echo "本次检查上游：\`$(cat .ftd-upstream)\`" >> "$GITHUB_STEP_SUMMARY"
+          if ! git diff --cached --quiet; then
+            git diff --cached --stat
+            git commit -m "同步 FTD 上游及配套资源 $(cat .ftd-upstream)"
+          fi
+      - name: Create or refresh the sync PR
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
+        with:
+          base: ftd
+          branch: automation/sync-ftd
+          delete-branch: true
+          title: 同步 FTD 上游及配套资源
+          body: |
+            请审核文件差异和版本锁，确认后用 **Create a merge commit** 合并，保留上游提交历史。
+            压缩或变基合并会丢失原始提交的关联。合并前不会构建或发布。
+
+  mirror:
+    if: >-
+      github.ref == 'refs/heads/ftd' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.merged == true)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ftd
+          fetch-depth: 0
+      - name: Fast-forward master only to the upstream revision already in ftd
+        shell: bash
+        run: |
+          pin=$(cat .ftd-upstream)
+          [[ $pin =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$pin" HEAD
+          if [[ $(git rev-parse origin/master) != "$pin" ]]; then
+            git merge-base --is-ancestor origin/master "$pin"
+            git push origin "$pin:refs/heads/master"
+          fi
+          echo "master 与 ftd 的上游基线：\`$pin\`" >> "$GITHUB_STEP_SUMMARY"

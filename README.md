@@ -1,5 +1,7 @@
 # YGOPro script engine
 
+[![上游检查](https://github.com/Abosulte/ygopro-core-nanahira/actions/workflows/sync-ftd.yml/badge.svg?branch=ftd)](https://github.com/Abosulte/ygopro-core-nanahira/actions/workflows/sync-ftd.yml) · [FTD 下载](https://github.com/Abosulte/ygopro-core-nanahira/releases) · [同步说明](FTD.md) · [已同步的上游提交](.ftd-upstream) · [分支差异](https://github.com/Abosulte/ygopro-core-nanahira/compare/master...ftd)
+
 ## Introduction
 The core logic and lua script processor of YGOPro. This library can be made external of the project and used to power server technologies. It maintains a state engine that is manipulated by Lua scripts using manipulation functions it exposes.
 

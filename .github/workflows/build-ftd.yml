@@ -1,36 +1,25 @@
 name: Build nanahira FTD ygopro-core-nanahira
 on:
-  push:
+  pull_request:
     branches: [ftd]
-  schedule:
-    - cron: '17 */6 * * *'
+    types: [closed]
+    paths-ignore: ['.ftd-upstream', '**/*.md']
   workflow_dispatch:
+
 permissions:
   contents: read
 concurrency:
-  group: ftd-sync-build
+  group: ftd-build-${{ github.event.pull_request.merge_commit_sha || github.sha }}
   cancel-in-progress: false
+env:
+  REVISION: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+
 jobs:
-  sync:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    outputs:
-      revision: ${{ steps.sync.outputs.revision }}
-      build: ${{ steps.sync.outputs.build }}
-      core: ${{ steps.sync.outputs.core }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ftd
-          fetch-depth: 0
-      - id: sync
-        shell: bash
-        run: bash .github/sync-ftd.sh
   # 依赖在 Linux runner 上拉取（Windows runner 上 curl 会超时 exit 28）
   fetch-deps:
-    needs: sync
-    if: needs.sync.outputs.build == 'true'
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/ftd') ||
+      (github.event.pull_request.merged == true && github.event.pull_request.merged_by.type == 'User')
     name: fetch-deps
     runs-on: ubuntu-latest
     steps:
@@ -60,13 +49,13 @@ jobs:
 
   build-windows:
     name: build-windows
-    needs: [sync, fetch-deps]
+    needs: fetch-deps
     runs-on: windows-2022
     steps:
       - name: Checkout
         uses: actions/checkout@v6
         with:
-          ref: ${{ needs.sync.outputs.revision }}
+          ref: ${{ env.REVISION }}
 
       - name: Fetch deps
         uses: actions/download-artifact@v7
@@ -110,10 +99,48 @@ jobs:
           path: build/bin/x64/Release/ocgcore.dll
           if-no-files-found: error
 
-
       - name: Upload matching Extra Monster Zone script
         uses: actions/upload-artifact@v6
         with:
           name: ftd-replay-rule
           path: expansions/script/special.lua
           if-no-files-found: error
+
+  release:
+    needs: build-windows
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Publish verified artifact ZIPs from this run
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="ftd-${REVISION:0:12}"
+          if [[ $(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null) == false ]]; then
+            echo "Release $tag already published."
+            exit 0
+          fi
+
+          gh api --paginate "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.name == "ocgcore-windows-ftd" or .name == "ftd-replay-rule") | [.id, .name, .digest] | @tsv' > artifacts.tsv
+          mkdir assets
+          while IFS=$'\t' read -r id name digest; do
+            [[ $name =~ ^[a-zA-Z0-9._-]+$ && $digest =~ ^sha256:[a-f0-9]{64}$ ]]
+            file="assets/$name.zip"
+            gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > "$file"
+            echo "${digest#sha256:}  $file" | sha256sum --check
+            unzip -tq "$file"
+          done < artifacts.tsv
+          [[ -s assets/ocgcore-windows-ftd.zip && -s assets/ftd-replay-rule.zip ]]
+          notes="源码 $REVISION · [构建记录]($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID)"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" assets/*.zip --clobber
+            gh release edit "$tag" --draft=false --target "$REVISION" --notes "$notes"
+          else
+            gh release create "$tag" assets/*.zip --target "$REVISION" --title "FTD ${REVISION:0:12}" --notes "$notes"
+          fi
