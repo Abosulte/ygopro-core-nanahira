@@ -78,6 +78,24 @@ jobs:
           git merge-base --is-ancestor "$pin" HEAD
           if [[ $(git rev-parse origin/master) != "$pin" ]]; then
             git merge-base --is-ancestor origin/master "$pin"
-            git push origin "$pin:refs/heads/master"
+            git push --no-follow-tags origin "$pin:refs/heads/master"
           fi
           echo "master 与 ftd 的上游基线：\`$pin\`" >> "$GITHUB_STEP_SUMMARY"
+      - name: Retire only the merged synchronization branch
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.merged == true &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.head.ref == 'automation/sync-ftd'
+        env:
+          MERGED_HEAD: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          ref=refs/heads/automation/sync-ftd
+          [[ $MERGED_HEAD =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$MERGED_HEAD" HEAD
+          # A newer PR may already be using this name, or GitHub may have removed it.
+          head=$(git ls-remote --refs origin "$ref")
+          if [[ ${head%%[[:space:]]*} == "$MERGED_HEAD" ]]; then
+            git push --no-follow-tags --force-with-lease="$ref:$MERGED_HEAD" origin ":$ref"
+          fi
