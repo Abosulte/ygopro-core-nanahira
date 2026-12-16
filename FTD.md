@@ -1,8 +1,10 @@
 # 408 先攻抽卡补丁
 
-本分支为 [408 合服](https://github.com/Abosulte/ygopro-ftd) 构建 ygopro-core-nanahira 的客户端产物。录像的决斗选项位 `0x200` 开启先攻首回合抽卡，`0x400` 会让内核在 `start_duel` 时通过宿主脚本读取器加载 `./expansions/script/special.lua`。没有该位时保持原流程。使用与客户端架构、内核家族相符的产物。
+本分支为 [408 合服](https://github.com/Abosulte/ygopro-ftd) 构建 ygopro-core-nanahira 的客户端产物。录像的决斗选项位 `0x8000` 开启先攻首回合抽卡，`0x4000` 会让内核在 `start_duel` 时通过宿主脚本读取器加载 `./expansions/script/special.lua`。没有该位时保持原流程。使用与客户端架构、内核家族相符的产物。
 
-从同一版本下载内核与 `ftd-replay-rule.zip`，将其中的 `special.lua` 放在客户端资源根目录的 `expansions/script/`。宿主必须将录像中的完整决斗选项传给核心，并支持读取这个相对路径。脚本缺失或无法执行时内核会报告错误并中止带此标记的对局启动。旧录像继续使用原有资源和规则。
+从同一版本下载内核与 `ftd-replay-rule.zip`，将其中的 `special.lua` 放在客户端资源根目录的 `expansions/script/`。宿主必须将录像中的完整决斗选项传给核心，并支持读取这个相对路径。脚本缺失或无法执行时内核会报告错误并中止带此标记的对局启动。
+
+**录像版本**　升级前的 408 录像使用 `0x200` 和 `0x400`。新版不把这两个位解释为 408 房规，请用录制时的旧版补丁和资源回放。 [升级前的发布版](https://github.com/Abosulte/ygopro-core-nanahira/releases/tag/ftd-5f5e32197cfa) 可单独保留。4082 轮抽录像仅使用封区位，回放只装纯封区脚本，勿装服务端轮抽脚本。
 
 ## 下载与同步
 

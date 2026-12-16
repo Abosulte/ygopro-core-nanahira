@@ -100,7 +100,7 @@ void start_duel(intptr_t pduel, uint32_t options) {
 	pd->game_field->core.duel_options |= duel_options;
 	if ((duel_options & DUEL_DISABLE_EXTRA_MONSTER_ZONES)
 	    && !preload_script(pduel, "./expansions/script/special.lua")) {
-		interpreter::sprintf(pd->strbuffer, "%s", "0x400 requires expansions/script/special.lua");
+		interpreter::sprintf(pd->strbuffer, "%s", "0x4000 requires expansions/script/special.lua");
 		handle_message(pd, 1);
 		pd->write_buffer8(MSG_RETRY);
 		return;
