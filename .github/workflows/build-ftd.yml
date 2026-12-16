@@ -113,7 +113,7 @@ jobs:
       actions: read
       contents: write
     steps:
-      - name: Publish verified artifact ZIPs from this run
+      - name: Publish verified DLL and replay rule packages
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -137,10 +137,25 @@ jobs:
             unzip -tq "$file"
           done < artifacts.tsv
           [[ -s assets/ocgcore-windows-ftd.zip && -s assets/ftd-replay-rule.zip ]]
+          ypk=assets/MDPro3-FTD-Replay-Rule.ypk
+          python3 - assets/ftd-replay-rule.zip "$ypk" <<'PY'
+          import sys
+          from zipfile import ZIP_DEFLATED, ZipFile
+
+          entry = "expansions/script/special.lua"
+          with ZipFile(sys.argv[1]) as rules:
+              script = rules.read("special.lua")
+          if not script:
+              raise SystemExit("Empty replay rule script")
+          with ZipFile(sys.argv[2], "w", compression=ZIP_DEFLATED) as package:
+              package.writestr(entry, script)
+          PY
+          unzip -tq "$ypk"
+          packages=(assets/ocgcore-windows-ftd.zip assets/ftd-replay-rule.zip "$ypk")
           notes="源码 $REVISION · [构建记录]($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID)"
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" assets/*.zip --clobber
+            gh release upload "$tag" "${packages[@]}" --clobber
             gh release edit "$tag" --draft=false --target "$REVISION" --notes "$notes"
           else
-            gh release create "$tag" assets/*.zip --target "$REVISION" --title "FTD ${REVISION:0:12}" --notes "$notes"
+            gh release create "$tag" "${packages[@]}" --target "$REVISION" --title "FTD ${REVISION:0:12}" --notes "$notes"
           fi
