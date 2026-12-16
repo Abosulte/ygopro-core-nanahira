@@ -17,14 +17,10 @@ if [[ $before != "$after" ]]; then
     printf '%s\n' "$after" > .ftd-upstream
     git add .ftd-upstream
 fi
-grep -Eq '^#define DUEL_FIRST_TURN_DRAW[[:space:]]+0x200$' common.h
-grep -Fq 'core.duel_options & DUEL_FIRST_TURN_DRAW' field.cpp
-grep -Fq 'const int32_t count = get_draw_count(turn_player);' processor.cpp
-grep -Eq '^#define DUEL_DISABLE_EXTRA_MONSTER_ZONES[[:space:]]+0x400$' common.h
-grep -Fq 'preload_script(pduel, "./expansions/script/special.lua")' ocgapi.cpp
+# Validate the build-time overlay against the updated tree.
 workspace=$(mktemp -d)
 trap 'rm -rf "$workspace"' EXIT
-git clone -q --depth=1 --branch main https://github.com/Abosulte/ygopro-ftd.git "$workspace/ftd"
-mkdir -p expansions/script
-cp "$workspace/ftd/expansions/script/special.lua" expansions/script/
-git add -- expansions/script/special.lua
+git clone -q --depth=1 --branch develop https://github.com/Abosulte/ygopro-ftd.git "$workspace/ftd"
+git apply --check "$workspace/ftd/patches/nanahira-yrp2.patch"
+git -C "$workspace/ftd" rev-parse HEAD > .ftd-server
+git add -- .ftd-server
