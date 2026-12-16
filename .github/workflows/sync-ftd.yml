@@ -35,6 +35,13 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           bash .github/sync-ftd.sh
           echo "本次检查上游：\`$(cat .ftd-upstream)\`" >> "$GITHUB_STEP_SUMMARY"
+          # Keep the fork-only pin out of the two-parent raw diff (--cc).
+          # create-pull-request v8 reads one status per file, not combined MA.
+          if git rev-parse -q --verify MERGE_HEAD >/dev/null; then
+            git restore --staged -- .ftd-upstream
+            git commit -m "合并上游源码 $(cat .ftd-upstream)"
+            git add -- .ftd-upstream
+          fi
           if ! git diff --cached --quiet; then
             git diff --cached --stat
             git commit -m "同步 FTD 上游及配套资源 $(cat .ftd-upstream)"
