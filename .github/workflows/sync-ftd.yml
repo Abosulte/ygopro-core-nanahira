@@ -76,8 +76,25 @@ jobs:
           pin=$(cat .ftd-upstream)
           [[ $pin =~ ^[0-9a-f]{40}$ ]]
           git merge-base --is-ancestor "$pin" HEAD
-          if [[ $(git rev-parse origin/master) != "$pin" ]]; then
-            git merge-base --is-ancestor origin/master "$pin"
+          master=$(git rev-parse origin/master)
+          if [[ $master != "$pin" ]]; then
+            git merge-base --is-ancestor "$master" "$pin"
+            # The default token cannot update workflows. Check the entire pending range.
+            workflows=$(git diff --no-renames --name-only "$master" "$pin" -- .github/workflows/)
+            if [[ -n $workflows ]]; then
+              echo "::warning title=master 需人工快进::上游工作流有变化，已跳过推送。请查看运行摘要。"
+              {
+                echo '### master 需人工快进'
+                echo "已保留 master 在 \`$master\`。ftd 的上游锁为 \`$pin\`。"
+                echo "[审核待同步差异]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$master...$pin)"
+                echo '确认远端分支和锁未变后，在本仓库使用有工作流写权限的账号执行。'
+                echo '```bash'
+                echo 'git fetch --no-tags origin ftd master'
+                echo "git push --no-follow-tags origin $pin:refs/heads/master"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
             git push --no-follow-tags origin "$pin:refs/heads/master"
           fi
           echo "master 与 ftd 的上游基线：\`$pin\`" >> "$GITHUB_STEP_SUMMARY"
