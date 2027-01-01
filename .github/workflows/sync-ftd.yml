@@ -19,8 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
-      url: ${{ steps.pr.outputs.pull-request-url }}
-      operation: ${{ steps.pr.outputs.pull-request-operation }}
+      url: ${{ steps.pr.outputs.url }}
+      operation: ${{ steps.pr.outputs.operation }}
     permissions:
       contents: write
       pull-requests: write
@@ -40,8 +40,7 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           bash .github/sync-ftd.sh
           echo "本次检查上游：\`$(cat .ftd-upstream)\`" >> "$GITHUB_STEP_SUMMARY"
-          # Keep the fork-only pin out of the two-parent raw diff (--cc).
-          # create-pull-request v8 reads one status per file, not combined MA.
+          # Keep the fork-only pin separate from the upstream merge.
           if git rev-parse -q --verify MERGE_HEAD >/dev/null; then
             git restore --staged -- .ftd-upstream
             git commit -m "合并上游源码 $(cat .ftd-upstream)"
@@ -58,15 +57,58 @@ jobs:
       - name: Create or refresh the sync PR
         id: pr
         if: steps.prepare.outputs.publish == 'true'
-        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
-        with:
-          base: ftd
-          branch: automation/sync-ftd
-          delete-branch: true
-          title: 同步 FTD 上游及配套资源
-          body: |
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BODY: |
             请审核文件差异和版本锁，确认后用 **Create a merge commit** 合并，保留上游提交历史。
             压缩或变基合并会丢失原始提交的关联。合并前不会构建或发布。
+        run: |
+          branch=automation/sync-ftd
+          ref=refs/heads/$branch
+          base=$(git rev-parse origin/ftd)
+          tip=$(git rev-parse -q --verify "refs/remotes/origin/$branch" || true)
+          if [[ -n $tip && $(git show -s --format='%ce %s' "$tip") != "$(git config user.email) 同步 FTD 上游及配套资源 "* ]]; then
+            echo "::error::机器人分支含非预期提交，已停止更新。"
+            exit 1
+          fi
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=$GITHUB_REPOSITORY_OWNER:$branch" \
+            --jq '.[] | [.head.repo.full_name, .base.ref, .user.login, .head.sha, .html_url] | @tsv')
+          url=
+          if [[ -n $pr ]]; then
+            read -r repo target author head url <<< "$pr"
+            if [[ $pr == *$'\n'* || $repo != "$GITHUB_REPOSITORY" || $target != ftd || $author != 'github-actions[bot]' || $head != "$tip" ]]; then
+              echo "::error::同步 PR 来源或提交已变，已停止更新。"
+              exit 1
+            fi
+          fi
+          if [[ $(git ls-remote --exit-code origin refs/heads/ftd | cut -f1) != "$base" ]]; then
+            echo "::error::ftd 已更新，请在最新基线上重新运行。"
+            exit 1
+          fi
+
+          # Push the original commits intact, including upstream merges with combined diffs.
+          push=(git -c 'credential.helper=!gh auth git-credential' push --no-follow-tags "--force-with-lease=$ref:$tip" origin)
+          if [[ $(git rev-parse HEAD) == "$base" ]]; then
+            git merge-base --is-ancestor "$tip" "$base"
+            "${push[@]}" ":$ref"
+            echo "operation=已清理合并分支" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          pin=$(cat .ftd-upstream)
+          git merge-base --is-ancestor "$pin" HEAD
+          operation=复用
+          if [[ -z $tip ]] || ! git merge-base --is-ancestor "$base" "$tip" ||
+             ! git merge-base --is-ancestor "$pin" "$tip" || ! git diff --quiet "$tip" HEAD; then
+            "${push[@]}" "HEAD:$ref"
+            operation=更新
+          fi
+          if [[ -z $url ]]; then
+            url=$(gh pr create --base ftd --head "$branch" --title '同步 FTD 上游及配套资源' --body "$BODY")
+            operation=创建
+          fi
+          echo "operation=$operation" >> "$GITHUB_OUTPUT"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
 
   mirror:
     if: >-
