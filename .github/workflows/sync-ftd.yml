@@ -1,7 +1,7 @@
 name: Check FTD upstream
 on:
   schedule:
-    - cron: '17 */6 * * *'
+    - cron: '37 19 * * *'  # 每天北京时间 03:37
   workflow_dispatch:
   pull_request:
     branches: [ftd]
@@ -18,6 +18,9 @@ jobs:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/ftd'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      url: ${{ steps.pr.outputs.pull-request-url }}
+      operation: ${{ steps.pr.outputs.pull-request-operation }}
     permissions:
       contents: write
       pull-requests: write
@@ -28,9 +31,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Prepare upstream changes with their original history
+        id: prepare
         shell: bash
         run: |
           echo "FTD 已用上游：\`$(cat .ftd-upstream)\`" >> "$GITHUB_STEP_SUMMARY"
+          base=$(git rev-parse HEAD)
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           bash .github/sync-ftd.sh
@@ -46,7 +51,13 @@ jobs:
             git diff --cached --stat
             git commit -m "同步 FTD 上游及配套资源 $(cat .ftd-upstream)"
           fi
+          # Keep branch cleanup when a previous proposal has become obsolete.
+          if [[ $(git rev-parse HEAD) != "$base" ]] || git show-ref --quiet --verify refs/remotes/origin/automation/sync-ftd; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Create or refresh the sync PR
+        id: pr
+        if: steps.prepare.outputs.publish == 'true'
         uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
           base: ftd
@@ -116,3 +127,40 @@ jobs:
           if [[ ${head%%[[:space:]]*} == "$MERGED_HEAD" ]]; then
             git push --no-follow-tags --force-with-lease="$ref:$MERGED_HEAD" origin ":$ref"
           fi
+
+  report:
+    needs: [sync, mirror]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      actions: read
+    steps:
+      - name: 写入同步报告
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATUS: >-
+            ${{ contains(needs.*.result, 'failure') && '失败' ||
+                contains(needs.*.result, 'cancelled') && '已取消' ||
+                (needs.sync.result == 'skipped' && needs.mirror.result == 'skipped') && '已跳过' || '成功' }}
+          SYNC: ${{ needs.sync.result }}
+          MIRROR: ${{ needs.mirror.result }}
+          OPERATION: ${{ needs.sync.outputs.operation }}
+          PR: ${{ needs.sync.outputs.url }}
+        run: |
+          {
+            echo "## 上游同步 · $STATUS"
+            echo "[$GITHUB_REPOSITORY · #$GITHUB_RUN_NUMBER]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) · $GITHUB_EVENT_NAME · ${GITHUB_SHA:0:8} · $(TZ=Asia/Shanghai date '+%F %R 北京时间')"
+            echo
+            echo "- 上游同步 · $SYNC"
+            echo "- master 镜像检查 · $MIRROR"
+            if [[ $SYNC == success ]]; then
+              echo "- 同步 PR · ${OPERATION:-无变化}"
+            fi
+            if [[ -n $PR ]]; then echo "- [查看 PR]($PR)"; fi
+            if [[ $STATUS == 失败 ]]; then
+              gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
+                --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | "- [失败作业 · \(.name)](\(.html_url)) · \([.steps[]? | select(.conclusion == "failure") | .name] | join("、"))"' \
+                || echo '- 暂时无法读取失败步骤，请查看本次运行日志。'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
